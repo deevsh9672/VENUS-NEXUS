@@ -1,0 +1,56 @@
+version: "3.9"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: venus-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: venus_nexus
+      POSTGRES_USER: venus_user
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-venus_dev_password}
+    command: postgres -c shared_buffers=256MB -c max_connections=100 -c password_encryption=scram-sha-256
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - venus_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U venus_user -d venus_nexus"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  mongo:
+    image: mongo:7
+    container_name: venus-mongo
+    restart: unless-stopped
+    command: mongod --bind_ip 127.0.0.1 --wiredTigerCacheSizeGB 0.25
+    ports:
+      - "127.0.0.1:27017:27017"
+    volumes:
+      - venus_mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: venus-redis
+    restart: unless-stopped
+    command: redis-server --bind 127.0.0.1 --maxmemory 256mb --maxmemory-policy noeviction --appendonly yes
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - venus_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  venus_pg_data:
+  venus_mongo_data:
+  venus_redis_data:

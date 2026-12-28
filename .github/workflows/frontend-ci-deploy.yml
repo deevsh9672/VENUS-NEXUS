@@ -1,0 +1,52 @@
+name: Frontend CI & Deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/web/**"
+      - "packages/shared/**"
+  pull_request:
+    paths:
+      - "apps/web/**"
+
+jobs:
+  web-ci:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build shared package
+        run: npm run build:shared
+
+      - name: Typecheck & Build Next.js
+        working-directory: apps/web
+        env:
+          NEXT_PUBLIC_API_URL: https://app.venusnexus.com/api/v1
+        run: |
+          npm run typecheck
+          npm run build
+
+  deploy-web:
+    needs: web-ci
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Reload web app on VPS
+        uses: appleboy/ssh-action@v1.1.0
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          script: |
+            cd /opt/venus-nexus
+            git pull origin main
+            cd apps/web && npm run build
+            pm2 reload venus-web

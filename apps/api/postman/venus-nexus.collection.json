@@ -1,0 +1,334 @@
+{
+  "info": {
+    "name": "VENUS NEXUS API v2 (Phase 2)",
+    "_postman_id": "venus-nexus-phase2-collection",
+    "description": "Complete REST collection for VENUS NEXUS backend (PostgreSQL + MongoDB + Redis/BullMQ).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:4000/api/v1" },
+    { "key": "accessToken", "value": "" },
+    { "key": "packageId", "value": "" },
+    { "key": "adId", "value": "" },
+    { "key": "withdrawalId", "value": "" },
+    { "key": "userId", "value": "" },
+    { "key": "referralBonusId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "request": { "method": "GET", "url": "http://localhost:4000/health" }
+    },
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Register",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/auth/register",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Alex Morgan\",\n  \"email\": \"alex@example.com\",\n  \"password\": \"SecurePass1\",\n  \"ref\": \"VENUSADMIN\",\n  \"deviceFingerprint\": \"fp-device-001\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Login",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"admin@venusnexus.com\",\n  \"password\": \"ChangeMe!Venus2026\",\n  \"deviceFingerprint\": \"fp-admin-001\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Refresh Token",
+          "request": { "method": "POST", "url": "{{baseUrl}}/auth/refresh" }
+        },
+        {
+          "name": "Logout",
+          "request": { "method": "POST", "url": "{{baseUrl}}/auth/logout" }
+        }
+      ]
+    },
+    {
+      "name": "User & KYC",
+      "item": [
+        {
+          "name": "GET /me",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/me"
+          }
+        },
+        {
+          "name": "Submit KYC",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+            ],
+            "url": "{{baseUrl}}/kyc/submit",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullLegalName\": \"Alex Morgan\",\n  \"dateOfBirth\": \"1990-04-12\",\n  \"country\": \"US\",\n  \"idType\": \"DRIVERS_LICENSE\",\n  \"ssnLast4\": \"1234\",\n  \"addressLine1\": \"100 Main St\",\n  \"city\": \"New York\",\n  \"state\": \"NY\",\n  \"postalCode\": \"10001\"\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Packages & Payments",
+      "item": [
+        {
+          "name": "List Active Packages",
+          "request": { "method": "GET", "url": "{{baseUrl}}/packages" }
+        },
+        {
+          "name": "Purchase Package",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+            ],
+            "url": "{{baseUrl}}/packages/{{packageId}}/purchase",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"mode\": \"payment_intent\",\n  \"allowRenewal\": true\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Ads & Earnings",
+      "item": [
+        {
+          "name": "GET Today Ads",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/ads/today"
+          }
+        },
+        {
+          "name": "Complete Ad Task",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+            ],
+            "url": "{{baseUrl}}/ads/{{adId}}/complete",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"deviceFingerprint\": \"fp-device-001\",\n  \"turnstileToken\": \"dev-turnstile-token\",\n  \"viewDurationSeconds\": 20\n}"
+            }
+          }
+        },
+        {
+          "name": "Daily Earnings (30d)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/earnings/daily?days=30"
+          }
+        },
+        {
+          "name": "Earnings History",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/earnings/history?page=1&limit=20"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Referrals",
+      "item": [
+        {
+          "name": "Referral Link",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/referral/link"
+          }
+        },
+        {
+          "name": "Referral Stats",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/referral/stats"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Withdrawals",
+      "item": [
+        {
+          "name": "Get Daily Limits",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/withdrawals/limits"
+          }
+        },
+        {
+          "name": "Request Withdrawal ($2,000 min / $50,000 cap)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+            ],
+            "url": "{{baseUrl}}/withdrawals/request",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amountUSD\": 2000,\n  \"method\": \"PAYPAL\",\n  \"payoutDetails\": { \"email\": \"payout@example.com\" },\n  \"deviceFingerprint\": \"fp-device-001\",\n  \"turnstileToken\": \"dev-turnstile-token\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Withdrawal History",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/withdrawals/history?page=1&limit=20"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Admin",
+      "item": [
+        {
+          "name": "List Packages",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/admin/packages"
+          }
+        },
+        {
+          "name": "Update Commission Setting",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+            ],
+            "url": "{{baseUrl}}/admin/settings/commission",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"commissionRate\": 0.20,\n  \"applyToAllPackages\": true\n}"
+            }
+          }
+        },
+        {
+          "name": "Update Referral Bonus Setting",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+            ],
+            "url": "{{baseUrl}}/admin/settings/referral-bonus",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"referralBonusUSD\": 25,\n  \"requirePolicyCheck\": true\n}"
+            }
+          }
+        },
+        {
+          "name": "Update Withdrawal Limits",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+            ],
+            "url": "{{baseUrl}}/admin/settings/withdrawal-limits",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"minWithdrawal\": 2000,\n  \"dailyGlobalWithdrawalCap\": 50000\n}"
+            }
+          }
+        },
+        {
+          "name": "Approve Referral Bonus",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+            ],
+            "url": "{{baseUrl}}/admin/referrals/{{referralBonusId}}",
+            "body": { "mode": "raw", "raw": "{ \"action\": \"APPROVED\" }" }
+          }
+        },
+        {
+          "name": "List Withdrawals",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/admin/withdrawals?status=ADMIN_REVIEW"
+          }
+        },
+        {
+          "name": "Approve/Reject Withdrawal",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+            ],
+            "url": "{{baseUrl}}/admin/withdrawals/{{withdrawalId}}",
+            "body": { "mode": "raw", "raw": "{ \"action\": \"APPROVE\" }" }
+          }
+        },
+        {
+          "name": "List Users",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/admin/users?page=1&limit=25"
+          }
+        },
+        {
+          "name": "Flag User",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+            ],
+            "url": "{{baseUrl}}/admin/users/{{userId}}/flag",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isFlagged\": true,\n  \"fraudScore\": 85,\n  \"reason\": \"Shared device fingerprint\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Financial Report (JSON/CSV/PDF)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/admin/reports/financial?format=json"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,58 @@
+name: Backend CI & VPS Deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/api/**"
+      - "packages/shared/**"
+      - "deploy/**"
+  pull_request:
+    paths:
+      - "apps/api/**"
+      - "packages/shared/**"
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build shared package
+        run: npm run build:shared
+
+      - name: Generate Prisma client
+        run: npm run db:generate
+
+      - name: Typecheck & Unit Tests
+        working-directory: apps/api
+        run: |
+          npm run typecheck
+          npm test
+
+      - name: Build API
+        run: npm run build:api
+
+  deploy-vps:
+    needs: test-and-build
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy via SSH (rsync + Prisma migrate + PM2 reload)
+        uses: appleboy/ssh-action@v1.1.0
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          script: |
+            cd /opt/venus-nexus
+            git pull origin main
+            bash deploy/deploy.sh
