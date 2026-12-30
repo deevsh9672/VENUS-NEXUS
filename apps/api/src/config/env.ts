@@ -1,5 +1,10 @@
-import "dotenv/config";
+import path from "path";
+import dotenv from "dotenv";
 import { z } from "zod";
+
+// Load single root .env (works whether started from repo root or apps/api)
+dotenv.config();
+dotenv.config({ path: path.resolve(__dirname, "../../../../.env"), override: false });
 
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
