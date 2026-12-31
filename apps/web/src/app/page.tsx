@@ -100,10 +100,10 @@ export default function LandingPage() {
             return (
               <motion.div
                 key={pkg.slug}
-                initial={{ opacity: 0, y: 20 }}
+                initial={{ opacity: 0.92, y: 18 }}
                 whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true }}
-                transition={{ delay: idx * 0.05 }}
+                viewport={{ once: true, amount: "some" }}
+                transition={{ duration: 0.35, delay: idx * 0.04 }}
               >
                 <Card
                   className={`flex h-full flex-col justify-between p-6 ${

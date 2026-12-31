@@ -1,0 +1,29 @@
+# VENUS NEXUS — Caddy Reverse Proxy Config (Ubuntu VPS)
+# Place at /etc/caddy/Caddyfile and run: sudo systemctl reload caddy
+
+venus-nexus.com, www.venus-nexus.com {
+	encode gzip zstd
+
+	# API & Webhooks (preserve raw body for Stripe/PayPal HMAC verification)
+	handle /api/* {
+		reverse_proxy 127.0.0.1:4000
+	}
+
+	# Health & Readiness endpoints (match BOTH /health and /health/ready)
+	handle /health* {
+		reverse_proxy 127.0.0.1:4000
+	}
+
+	# Next.js Web App
+	handle {
+		reverse_proxy 127.0.0.1:3000
+	}
+
+	header {
+		Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
+		X-Frame-Options "DENY"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+}
