@@ -59,6 +59,8 @@ export async function purchasePackage(params: {
     );
   }
 
+  const webBaseUrl = env.WEB_URL.replace(/\/+$/, "");
+
   if (params.mode === "checkout") {
     const session = await stripe.checkout.sessions.create({
       mode: "payment",
@@ -78,8 +80,8 @@ export async function purchasePackage(params: {
         },
       ],
       metadata: { txnId: txn.txnId, userId: user.id, packageId: pkg.id },
-      success_url: params.successUrl || `${env.WEB_URL}/dashboard?checkout=success&txn=${txn.txnId}`,
-      cancel_url: params.cancelUrl || `${env.WEB_URL}/packages?checkout=cancelled`,
+      success_url: params.successUrl || `${webBaseUrl}/dashboard?checkout=success&txn=${txn.txnId}`,
+      cancel_url: params.cancelUrl || `${webBaseUrl}/packages?checkout=cancelled`,
     });
 
     const { prisma } = await import("../config/db");

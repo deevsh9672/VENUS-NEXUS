@@ -71,6 +71,23 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
     });
   }
 
+  // Surface Stripe API errors cleanly (invalid key, test/live mismatch, bad URL, etc.)
+  const anyErr = err as { type?: string; code?: string; message?: string; statusCode?: number };
+  if (typeof anyErr?.type === "string" && anyErr.type.startsWith("Stripe")) {
+    logger.error(
+      { requestId, path: req.originalUrl, stripeType: anyErr.type, stripeCode: anyErr.code, err: anyErr.message },
+      "Stripe API error"
+    );
+    return res.status(502).json({
+      success: false,
+      error: {
+        code: anyErr.code || "STRIPE_ERROR",
+        message: anyErr.message || "Payment gateway error",
+        requestId,
+      },
+    });
+  }
+
   logger.error(
     {
       requestId,
