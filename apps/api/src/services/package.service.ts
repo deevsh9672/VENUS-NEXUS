@@ -61,7 +61,7 @@ export async function purchasePackage(params: {
 
   const webBaseUrl = env.WEB_URL.replace(/\/+$/, "");
 
-  if (params.mode === "checkout") {
+  if (params.mode === "checkout" || params.mode === "renewal") {
     const session = await stripe.checkout.sessions.create({
       mode: "payment",
       payment_method_types: ["card"],

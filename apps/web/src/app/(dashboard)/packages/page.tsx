@@ -27,6 +27,8 @@ function PackagesContent() {
   useEffect(() => {
     if (search.get("success") === "true" || search.get("checkout") === "success") {
       toast.success("Payment received! Package activates automatically upon Stripe webhook confirmation.");
+    } else if (search.get("checkout") === "cancelled") {
+      toast.info("Checkout cancelled. No charge was made.");
     }
   }, [search]);
 
@@ -42,8 +44,7 @@ function PackagesContent() {
       if (res.data?.checkoutUrl) {
         window.location.href = res.data.checkoutUrl;
       } else {
-        toast.success(`Pending transaction ${res.data?.txnId} initialized.`);
-        setSelected(null);
+        toast.error("Stripe checkout URL was not returned. Check STRIPE_SECRET_KEY mode in server .env.");
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Purchase failed");
