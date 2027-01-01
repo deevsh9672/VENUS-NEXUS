@@ -9,7 +9,7 @@ export const stripe = new Stripe(env.STRIPE_SECRET_KEY, {
 export function isStripeLiveConfigured(): boolean {
   return Boolean(
     env.STRIPE_SECRET_KEY &&
-      env.STRIPE_SECRET_KEY.startsWith("sk_") &&
+      (env.STRIPE_SECRET_KEY.startsWith("sk_") || env.STRIPE_SECRET_KEY.startsWith("rk_")) &&
       !env.STRIPE_SECRET_KEY.includes("stub") &&
       !env.STRIPE_SECRET_KEY.includes("replace_me")
   );
