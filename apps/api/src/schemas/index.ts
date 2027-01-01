@@ -4,14 +4,14 @@ import { z } from "zod";
 
 export const registerSchema = z
   .object({
-    name: z.string().trim().min(2).max(80),
-    email: z.string().trim().email().toLowerCase(),
+    name: z.string().trim().min(2, "Full name must be at least 2 characters").max(80),
+    email: z.string().trim().email("Enter a valid email address").toLowerCase(),
     password: z
       .string()
-      .min(8)
+      .min(8, "Password must be at least 8 characters")
       .max(128)
-      .regex(/[A-Z]/, "Password requires an uppercase letter")
-      .regex(/[0-9]/, "Password requires a number"),
+      .regex(/[A-Z]/, "Password requires at least 1 uppercase letter (A-Z)")
+      .regex(/[0-9]/, "Password requires at least 1 number (0-9)"),
     ref: z.string().trim().max(32).optional().or(z.literal("")),
     deviceFingerprint: z.string().max(128).optional(),
   })

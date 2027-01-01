@@ -85,12 +85,15 @@ export async function apiRequest<T = any>(
 
   const body = (await resp.json()) as ApiEnvelope<T>;
   if (!resp.ok || !body.success) {
-    throw new ApiError(
-      body.error?.message || `Request failed (${resp.status})`,
-      resp.status,
-      body.error?.code || "API_ERROR",
-      body.error?.details
-    );
+    let msg = body.error?.message || `Request failed (${resp.status})`;
+    const details = body.error?.details;
+    if (msg === "Validation failed" && details && typeof details === "object") {
+      const firstErrors = Object.entries(details as Record<string, unknown>)
+        .flatMap(([k, v]) => (Array.isArray(v) ? v.map((item) => `${k}: ${String(item)}`) : []))
+        .filter(Boolean);
+      if (firstErrors.length > 0) msg = firstErrors.join(" • ");
+    }
+    throw new ApiError(msg, resp.status, body.error?.code || "API_ERROR", details);
   }
   return body;
 }

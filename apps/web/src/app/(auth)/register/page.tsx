@@ -25,6 +25,12 @@ function RegisterFormInner() {
   const [ref, setRef] = useState("");
   const [lockedRef, setLockedRef] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const hasMinLen = password.length >= 8;
+  const hasUpper = /[A-Z]/.test(password);
+  const hasNumber = /[0-9]/.test(password);
+  const passwordsMatch = password.length > 0 && password === confirmPassword;
 
   useEffect(() => {
     const paramRef = search.get("ref");
@@ -36,8 +42,23 @@ function RegisterFormInner() {
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
+    setFormError(null);
+    if (name.trim().length < 2) {
+      const msg = "Full name must be at least 2 characters.";
+      setFormError(msg);
+      toast.error(msg);
+      return;
+    }
+    if (!hasMinLen || !hasUpper || !hasNumber) {
+      const msg = "Password must be 8+ characters with at least 1 uppercase letter (A-Z) and 1 number (0-9).";
+      setFormError(msg);
+      toast.error(msg);
+      return;
+    }
     if (password !== confirmPassword) {
-      toast.error("Passwords do not match");
+      const msg = "Passwords do not match.";
+      setFormError(msg);
+      toast.error(msg);
       return;
     }
     setLoading(true);
@@ -47,8 +68,8 @@ function RegisterFormInner() {
         method: "POST",
         skipAuthRefresh: true,
         body: JSON.stringify({
-          name,
-          email,
+          name: name.trim(),
+          email: email.trim().toLowerCase(),
           password,
           ref: ref.trim() || undefined,
           deviceFingerprint,
@@ -60,7 +81,9 @@ function RegisterFormInner() {
         router.push("/kyc");
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Registration failed");
+      const msg = err instanceof Error ? err.message : "Registration failed";
+      setFormError(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
@@ -109,6 +132,25 @@ function RegisterFormInner() {
           />
         </div>
       </div>
+      <div className="grid grid-cols-2 gap-x-4 gap-y-1 rounded-xl border border-white/[0.06] bg-surface/60 px-3.5 py-2.5 text-[11px]">
+        <span className={hasMinLen ? "text-emerald" : "text-muted"}>
+          {hasMinLen ? "✓" : "•"} At least 8 characters
+        </span>
+        <span className={hasUpper ? "text-emerald" : "text-muted"}>
+          {hasUpper ? "✓" : "•"} 1 uppercase letter (A-Z)
+        </span>
+        <span className={hasNumber ? "text-emerald" : "text-muted"}>
+          {hasNumber ? "✓" : "•"} 1 number (0-9)
+        </span>
+        <span className={passwordsMatch ? "text-emerald" : "text-muted"}>
+          {passwordsMatch ? "✓" : "•"} Passwords match
+        </span>
+      </div>
+      {formError && (
+        <div role="alert" className="rounded-xl border border-danger/40 bg-danger/10 px-3.5 py-2.5 text-xs text-red-200">
+          {formError}
+        </div>
+      )}
       <div className="space-y-1.5">
         <Label htmlFor="ref">Referral Code {lockedRef ? "(Auto-applied)" : "(Optional)"}</Label>
         <div className="relative">
