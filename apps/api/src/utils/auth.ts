@@ -65,11 +65,22 @@ export const AUTH_COOKIES = {
 } as const;
 
 export function cookieOpts(maxAgeMs: number) {
+  let cleanDomain: string | undefined;
+  if (env.COOKIE_DOMAIN) {
+    const d = env.COOKIE_DOMAIN.trim()
+      .replace(/^https?:\/\//i, "")
+      .replace(/\/.*$/, "")
+      .replace(/:\d+$/, "");
+    if (d && d !== "localhost" && d !== "127.0.0.1") {
+      cleanDomain = d;
+    }
+  }
+
   return {
     httpOnly: true,
     secure: env.COOKIE_SECURE,
     sameSite: (env.COOKIE_SECURE ? "none" : "lax") as "none" | "lax",
-    domain: env.COOKIE_DOMAIN && env.COOKIE_DOMAIN !== "localhost" ? env.COOKIE_DOMAIN : undefined,
+    ...(cleanDomain ? { domain: cleanDomain } : {}),
     path: "/",
     maxAge: maxAgeMs,
   };

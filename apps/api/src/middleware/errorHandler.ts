@@ -12,17 +12,24 @@ export function notFoundHandler(req: Request, res: Response) {
 }
 
 export function errorHandler(err: unknown, req: Request, res: Response, _next: NextFunction) {
+  const requestId = (req as any).requestId as string | undefined;
+
   if (err instanceof AppError) {
     return res.status(err.statusCode).json({
       success: false,
-      error: { code: err.code, message: err.message, details: err.details },
+      error: { code: err.code, message: err.message, details: err.details, requestId },
     });
   }
 
   if (err instanceof ZodError) {
     return res.status(400).json({
       success: false,
-      error: { code: "VALIDATION_ERROR", message: "Invalid input", details: err.flatten().fieldErrors },
+      error: {
+        code: "VALIDATION_ERROR",
+        message: "Invalid input",
+        details: err.flatten().fieldErrors,
+        requestId,
+      },
     });
   }
 
@@ -30,19 +37,43 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
     if (err.code === "P2002") {
       return res.status(409).json({
         success: false,
-        error: { code: "UNIQUE_CONFLICT", message: "Record already exists with that unique field" },
+        error: { code: "UNIQUE_CONFLICT", message: "Record already exists with that unique field", requestId },
       });
     }
     if (err.code === "P2025") {
       return res.status(404).json({
         success: false,
-        error: { code: "NOT_FOUND", message: "Record not found" },
+        error: { code: "NOT_FOUND", message: "Record not found", requestId },
+      });
+    }
+    if (err.code === "P1001" || err.code === "P2024") {
+      logger.error({ requestId, code: err.code, path: req.originalUrl, err: err.message }, "Database connectivity/pool error");
+      return res.status(503).json({
+        success: false,
+        error: {
+          code: "DB_UNAVAILABLE",
+          message: "Database temporarily busy. Please try again in a few seconds.",
+          requestId,
+        },
       });
     }
   }
 
+  if (err instanceof Prisma.PrismaClientInitializationError) {
+    logger.error({ requestId, path: req.originalUrl, err: err.message }, "Prisma initialization error");
+    return res.status(503).json({
+      success: false,
+      error: {
+        code: "DB_INIT_ERROR",
+        message: "Database connection unavailable. Please try again shortly.",
+        requestId,
+      },
+    });
+  }
+
   logger.error(
     {
+      requestId,
       path: req.originalUrl,
       method: req.method,
       err: err instanceof Error ? err.message : String(err),
@@ -53,6 +84,6 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
 
   res.status(500).json({
     success: false,
-    error: { code: "INTERNAL_ERROR", message: "Internal server error" },
+    error: { code: "INTERNAL_ERROR", message: "Internal server error", requestId },
   });
 }
