@@ -22,6 +22,9 @@ export async function getTodayAds(userId: string) {
   const dailyLimit = active ? user.activePackage!.dailyAds : 0;
 
   const progress = await adRepository.getOrCreateProgress(userId, dateUTC, dailyLimit);
+  if (dailyLimit > 0 && progress.adsLimit !== dailyLimit) {
+    await prisma.adProgress.update({ where: { id: progress.id }, data: { adsLimit: dailyLimit } });
+  }
   const commissionRate = Number(
     user.activePackage?.commissionRate?.toString() ?? setting?.commissionRate?.toString() ?? 0.2
   );

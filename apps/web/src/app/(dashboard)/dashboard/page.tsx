@@ -68,6 +68,31 @@ function DashboardContent() {
     }
   }, [search]);
 
+  // If user has no active package yet but has PENDING purchase orders, auto-sync once with Stripe
+  const hasPendingPurchase = Boolean(
+    hist?.items?.some((t) => t.type === "PACKAGE_PURCHASE" && t.status === "PENDING")
+  );
+  const [autoSynced, setAutoSynced] = useState(false);
+  useEffect(() => {
+    if (!autoSynced && user && !user.activePackageId && hasPendingPurchase && !search.get("txn")) {
+      setAutoSynced(true);
+      apiRequest<{ checked: number; activatedCount: number; user: UserProfile | null }>(
+        "/packages/verify-pending",
+        { method: "POST" }
+      )
+        .then((res) => {
+          if (res.data?.user && (res.data.activatedCount ?? 0) > 0) {
+            setUser(res.data.user);
+            toast.success("Paid package verified & activated! Your daily ads are unlocked.");
+            qc.invalidateQueries({ queryKey: ["earnings-daily"] });
+            qc.invalidateQueries({ queryKey: ["earnings-history"] });
+            qc.invalidateQueries({ queryKey: ["ads-today"] });
+          }
+        })
+        .catch(() => {});
+    }
+  }, [autoSynced, user, hasPendingPurchase, search, setUser, qc]);
+
   const avail = Number(daily?.availableUSD ?? user?.availableUSD ?? 0);
   const pending = Number(daily?.pendingUSD ?? user?.pendingUSD ?? 0);
   const earned = Number(daily?.totalEarnedUSD ?? user?.totalEarnedUSD ?? 0);
