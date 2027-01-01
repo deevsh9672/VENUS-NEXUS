@@ -50,6 +50,12 @@ export const purchasePackageSchema = z
   })
   .strict();
 
+export const verifyCheckoutSchema = z
+  .object({
+    txnId: z.string().uuid("Valid transaction ID required"),
+  })
+  .strict();
+
 export const completeAdSchema = z
   .object({
     deviceFingerprint: z.string().min(6).max(128),

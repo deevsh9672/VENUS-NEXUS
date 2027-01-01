@@ -1,9 +1,14 @@
 "use client";
 
-import React from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
-import { ArrowUpRight, Clock, PlayCircle, TrendingUp, Users, Wallet, ShieldCheck } from "lucide-react";
+import { useSearchParams, useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
+import { ArrowUpRight, Clock, PlayCircle, RefreshCw, TrendingUp, Users, Wallet, ShieldCheck } from "lucide-react";
+import { toast } from "sonner";
+import { apiRequest } from "@/lib/api";
+import type { UserProfile } from "@/lib/types";
 import { useAuthStore } from "@/store/auth.store";
 import { useEarningsDaily, useEarningsHistory } from "@/hooks/useEarnings";
 import { getDaysRemaining, isKycVerified } from "@/lib/auth";
@@ -22,10 +27,46 @@ const EarningsChart = dynamic(
   { ssr: false, loading: () => <Skeleton className="h-72 w-full" /> }
 );
 
-export default function DashboardPage() {
+function DashboardContent() {
   const user = useAuthStore((s) => s.user);
+  const setUser = useAuthStore((s) => s.setUser);
+  const search = useSearchParams();
+  const router = useRouter();
+  const qc = useQueryClient();
+  const [verifyingTxn, setVerifyingTxn] = useState<string | null>(null);
   const { data: daily, isLoading } = useEarningsDaily(30);
   const { data: hist } = useEarningsHistory({ page: 1, limit: 5 });
+
+  async function verifyPayment(txnId: string) {
+    setVerifyingTxn(txnId);
+    try {
+      const res = await apiRequest<{ activated: boolean; paymentStatus: string; user: UserProfile | null }>(
+        "/packages/verify-checkout",
+        { method: "POST", body: JSON.stringify({ txnId }) }
+      );
+      if (res.data?.activated) {
+        if (res.data.user) setUser(res.data.user);
+        toast.success("Package activated! Your daily ads are now unlocked.");
+        qc.invalidateQueries({ queryKey: ["earnings-daily"] });
+        qc.invalidateQueries({ queryKey: ["earnings-history"] });
+        qc.invalidateQueries({ queryKey: ["ads-today"] });
+      } else {
+        toast.info(`Stripe status: ${res.data?.paymentStatus || "pending"}`);
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not verify payment");
+    } finally {
+      setVerifyingTxn(null);
+    }
+  }
+
+  useEffect(() => {
+    const checkout = search.get("checkout");
+    const txn = search.get("txn");
+    if (checkout === "success" && txn) {
+      verifyPayment(txn).finally(() => router.replace("/dashboard"));
+    }
+  }, [search]);
 
   const avail = Number(daily?.availableUSD ?? user?.availableUSD ?? 0);
   const pending = Number(daily?.pendingUSD ?? user?.pendingUSD ?? 0);
@@ -190,7 +231,22 @@ export default function DashboardPage() {
                         <tr key={t.id}>
                           <td className="py-3 pr-4 text-xs text-muted">{formatDateTime(t.createdAt)}</td>
                           <td className="py-3 pr-4 text-xs font-medium text-white">{t.type.replace(/_/g, " ")}</td>
-                          <td className="py-3 pr-4"><StatusBadge status={t.status} /></td>
+                          <td className="py-3 pr-4">
+                            <div className="flex items-center gap-2">
+                              <StatusBadge status={t.status} />
+                              {t.type === "PACKAGE_PURCHASE" && t.status === "PENDING" && (
+                                <button
+                                  type="button"
+                                  disabled={verifyingTxn === t.txnId}
+                                  onClick={() => verifyPayment(t.txnId)}
+                                  className="inline-flex items-center gap-1 rounded-full border border-venus-light/30 bg-venus-light/10 px-2.5 py-0.5 text-[10px] font-semibold text-venus-light transition hover:bg-venus-light/20 disabled:opacity-50"
+                                >
+                                  <RefreshCw className={`h-3 w-3 ${verifyingTxn === t.txnId ? "animate-spin" : ""}`} />
+                                  {verifyingTxn === t.txnId ? "Checking..." : "Verify"}
+                                </button>
+                              )}
+                            </div>
+                          </td>
                           <td className="py-3 text-right font-semibold tabular-nums text-emerald">
                             {formatUSD(t.amountUSD)}
                           </td>
@@ -205,5 +261,13 @@ export default function DashboardPage() {
         </div>
       </AppShell>
     </AuthGuard>
+  );
+}
+
+export default function DashboardPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-obsidian" />}>
+      <DashboardContent />
+    </Suspense>
   );
 }

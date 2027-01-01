@@ -25,3 +25,21 @@ export async function purchasePackage(req: Request, res: Response, next: NextFun
     next(err);
   }
 }
+
+export async function verifyCheckout(req: Request, res: Response, next: NextFunction) {
+  try {
+    const data = await pkgService.verifyCheckoutTransaction(req.auth!.sub, String(req.body.txnId));
+    res.json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function verifyPending(req: Request, res: Response, next: NextFunction) {
+  try {
+    const data = await pkgService.verifyPendingPurchasesForUser(req.auth!.sub);
+    res.json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+}

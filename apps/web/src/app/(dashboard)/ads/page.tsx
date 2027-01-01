@@ -3,10 +3,12 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, Clock, PlayCircle, ShieldCheck } from "lucide-react";
+import { AlertCircle, Clock, PlayCircle, RefreshCw, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { apiRequest } from "@/lib/api";
 import { getDeviceFingerprint, getDevTurnstileToken } from "@/lib/fingerprint";
+import { useAuthStore } from "@/store/auth.store";
+import type { UserProfile } from "@/lib/types";
 import { formatUSD } from "@/lib/utils";
 import { AuthGuard } from "@/components/layout/auth-guard";
 import { AppShell } from "@/components/layout/app-shell";
@@ -40,14 +42,39 @@ interface AdsPayload {
 
 export default function AdsPage() {
   const qc = useQueryClient();
+  const setUser = useAuthStore((s) => s.setUser);
   const [active, setActive] = useState<AdTask | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const [claiming, setClaiming] = useState(false);
+  const [syncing, setSyncing] = useState(false);
 
   const { data } = useQuery({
     queryKey: ["ads-today"],
     queryFn: async () => (await apiRequest<AdsPayload>("/ads/today")).data!,
+    staleTime: 0,
   });
+
+  async function syncPendingPayments() {
+    setSyncing(true);
+    try {
+      const res = await apiRequest<{ checked: number; activatedCount: number; user: UserProfile | null }>(
+        "/packages/verify-pending",
+        { method: "POST" }
+      );
+      if (res.data?.user) setUser(res.data.user);
+      if ((res.data?.activatedCount ?? 0) > 0) {
+        toast.success(`Activated ${res.data?.activatedCount} paid package(s)! Ads unlocked.`);
+        qc.invalidateQueries({ queryKey: ["ads-today"] });
+        qc.invalidateQueries({ queryKey: ["earnings-daily"] });
+      } else {
+        toast.info(`Checked ${res.data?.checked ?? 0} pending order(s) — no completed Stripe payment found yet.`);
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Payment sync failed");
+    } finally {
+      setSyncing(false);
+    }
+  }
 
   useEffect(() => {
     if (!active) return;
@@ -96,7 +123,13 @@ export default function AdsPage() {
                 <div className="flex items-center gap-2 text-sm text-amber-200">
                   <AlertCircle className="h-5 w-5" /> Activate a package to unlock daily verified ads.
                 </div>
-                <Link href="/packages"><Button size="sm">Choose Package</Button></Link>
+                <div className="flex flex-wrap gap-2">
+                  <Button size="sm" variant="outline" disabled={syncing} onClick={syncPendingPayments}>
+                    <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
+                    {syncing ? "Checking Stripe..." : "Verify Paid Package"}
+                  </Button>
+                  <Link href="/packages"><Button size="sm">Choose Package</Button></Link>
+                </div>
               </CardContent>
             </Card>
           )}

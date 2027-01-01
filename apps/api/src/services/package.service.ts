@@ -1,10 +1,12 @@
 import { env } from "../config/env";
 import { isStripeLiveConfigured, stripe } from "../config/stripe";
 import { packageRepository } from "../repositories/package.repository";
-import { userRepository } from "../repositories/user.repository";
+import { userRepository, serializeUser } from "../repositories/user.repository";
 import { transactionRepository } from "../repositories/transaction.repository";
+import { confirmPackagePayment } from "./webhook.service";
 import { AppError, ConflictError, NotFoundError } from "../utils/errors";
 import { formatMoney, toCents } from "../utils/money";
+import { prisma } from "../config/db";
 
 export function listActivePackages() {
   return packageRepository.findActiveCached();
@@ -84,7 +86,6 @@ export async function purchasePackage(params: {
       cancel_url: params.cancelUrl || `${webBaseUrl}/packages?checkout=cancelled`,
     });
 
-    const { prisma } = await import("../config/db");
     await prisma.transaction.update({ where: { id: txn.id }, data: { gatewayRef: session.id } });
 
     return { txnId: txn.txnId, mode: "checkout", checkoutUrl: session.url, sessionId: session.id, amountUSD: amountStr };
@@ -98,7 +99,6 @@ export async function purchasePackage(params: {
     description: `VENUS NEXUS ${pkg.name} Package (${pkg.validityDays}d)`,
   });
 
-  const { prisma } = await import("../config/db");
   await prisma.transaction.update({ where: { id: txn.id }, data: { gatewayRef: intent.id } });
 
   return {
@@ -108,4 +108,97 @@ export async function purchasePackage(params: {
     paymentIntentId: intent.id,
     amountUSD: amountStr,
   };
+}
+
+/**
+ * Server-side Stripe Checkout/PaymentIntent reconciliation.
+ * Verifies payment status DIRECTLY with Stripe's servers using our secret key —
+ * never trusts client redirects. Reuses the exact idempotent confirmPackagePayment()
+ * ACID transaction used by the Stripe webhook.
+ */
+export async function verifyCheckoutTransaction(userId: string, txnId: string) {
+  const txn = await prisma.transaction.findUnique({ where: { txnId } });
+  if (!txn || txn.userId !== userId || txn.type !== "PACKAGE_PURCHASE") {
+    throw new NotFoundError("Package purchase transaction not found");
+  }
+
+  if (txn.status === "COMPLETED") {
+    const user = await userRepository.findById(userId);
+    return { activated: true, alreadyCompleted: true, paymentStatus: "paid", user: user ? serializeUser(user) : null };
+  }
+
+  if (!txn.gatewayRef || !isStripeLiveConfigured()) {
+    return {
+      activated: false,
+      alreadyCompleted: false,
+      paymentStatus: "unverified",
+      reason: !txn.gatewayRef ? "No Stripe session attached" : "Stripe key not configured",
+    };
+  }
+
+  const meta = (txn.metadata as Record<string, unknown> | null) ?? {};
+
+  if (txn.gatewayRef.startsWith("cs_")) {
+    const session = await stripe.checkout.sessions.retrieve(txn.gatewayRef);
+    if (session.payment_status === "paid" || session.status === "complete") {
+      await confirmPackagePayment({
+        gatewayRef: session.id,
+        txnId: txn.txnId,
+        userId: txn.userId,
+        packageId: session.metadata?.packageId || String(meta.packageId || ""),
+        eventId: `sync-${session.id}`,
+      });
+      const user = await userRepository.findById(userId);
+      return { activated: true, alreadyCompleted: false, paymentStatus: "paid", user: user ? serializeUser(user) : null };
+    }
+    return { activated: false, alreadyCompleted: false, paymentStatus: session.payment_status || session.status };
+  }
+
+  if (txn.gatewayRef.startsWith("pi_")) {
+    const intent = await stripe.paymentIntents.retrieve(txn.gatewayRef);
+    if (intent.status === "succeeded") {
+      await confirmPackagePayment({
+        gatewayRef: intent.id,
+        txnId: txn.txnId,
+        userId: txn.userId,
+        packageId: intent.metadata?.packageId || String(meta.packageId || ""),
+        eventId: `sync-${intent.id}`,
+      });
+      const user = await userRepository.findById(userId);
+      return { activated: true, alreadyCompleted: false, paymentStatus: "paid", user: user ? serializeUser(user) : null };
+    }
+    return { activated: false, alreadyCompleted: false, paymentStatus: intent.status };
+  }
+
+  return { activated: false, alreadyCompleted: false, paymentStatus: "unknown_gateway_ref" };
+}
+
+export async function verifyPendingPurchasesForUser(userId: string) {
+  if (!isStripeLiveConfigured()) {
+    return { checked: 0, activatedCount: 0, user: null };
+  }
+
+  const pendings = await prisma.transaction.findMany({
+    where: {
+      userId,
+      type: "PACKAGE_PURCHASE",
+      status: "PENDING",
+      gatewayRef: { not: null },
+    },
+    orderBy: { createdAt: "desc" },
+    take: 5,
+  });
+
+  let activatedCount = 0;
+  for (const t of pendings) {
+    try {
+      const res = await verifyCheckoutTransaction(userId, t.txnId);
+      if (res.activated) activatedCount++;
+    } catch {
+      // Skip individual Stripe retrieval failure and continue checking remaining
+    }
+  }
+
+  const user = await userRepository.findById(userId);
+  return { checked: pendings.length, activatedCount, user: user ? serializeUser(user) : null };
 }

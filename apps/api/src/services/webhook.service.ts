@@ -76,7 +76,7 @@ export async function handleStripeWebhook(rawBody: Buffer, signature: string | u
   return { received: true, eventId: event.id, type: event.type };
 }
 
-async function confirmPackagePayment(params: {
+export async function confirmPackagePayment(params: {
   gatewayRef: string;
   txnId?: string;
   userId?: string;
