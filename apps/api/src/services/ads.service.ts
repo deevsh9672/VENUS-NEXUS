@@ -5,6 +5,7 @@ import { AdTaskEventModel } from "../models/mongo";
 import { adRepository } from "../repositories/ad.repository";
 import { userRepository } from "../repositories/user.repository";
 import { systemRepository } from "../repositories/system.repository";
+import { resolveCampaignMeta } from "../data/mncCampaigns";
 import { AppError, ForbiddenError, NotFoundError } from "../utils/errors";
 import { centsToDecimal, centsToString, computeCommissionCents, formatMoney } from "../utils/money";
 import { logger } from "../utils/logger";
@@ -39,16 +40,20 @@ export async function getTodayAds(userId: string) {
     remainingCount: Math.max(0, dailyLimit - progress.adsCompleted),
     earnedTodayUSD: formatMoney(progress.earnedToday),
     commissionRate,
-    tasks: tasks.map((t) => ({
-      id: t.id,
-      title: t.title,
-      advertiser: t.advertiser,
-      category: t.category,
-      durationSeconds: t.durationSeconds,
-      eligibleRevenueUSD: formatMoney(t.revenueUSD),
-      estimatedCommissionUSD: centsToString(computeCommissionCents(t.revenueUSD, commissionRate)),
-      targetUrl: t.targetUrl,
-    })),
+    tasks: tasks.map((t) => {
+      const meta = resolveCampaignMeta(t);
+      return {
+        id: t.id,
+        title: t.title,
+        advertiser: t.advertiser,
+        category: t.category,
+        durationSeconds: t.durationSeconds,
+        eligibleRevenueUSD: formatMoney(t.revenueUSD),
+        estimatedCommissionUSD: centsToString(computeCommissionCents(t.revenueUSD, commissionRate)),
+        targetUrl: t.targetUrl,
+        ...meta,
+      };
+    }),
   };
 }
 

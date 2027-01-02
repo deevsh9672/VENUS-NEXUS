@@ -1,6 +1,7 @@
 import "dotenv/config";
 import bcrypt from "bcryptjs";
 import { PrismaClient } from "@prisma/client";
+import { MNC_AD_TASKS } from "../src/data/mncCampaigns";
 
 const prisma = new PrismaClient();
 
@@ -12,48 +13,14 @@ const PACKAGES = [
   { name: "Premium", priceUSD: "5000.00", dailyAds: 150, validityDays: 30, commissionRate: "0.2000" },
 ] as const;
 
-const AD_TASKS = [
-  {
-    title: "Apex Commercial Treasury Card",
-    advertiser: "Apex Commercial Bank US",
-    category: "FinTech",
-    durationSeconds: 15,
-    revenueUSD: "6.50",
-    targetUrl: "https://example.com/campaigns/apex-treasury",
-  },
-  {
-    title: "StrataScale Enterprise Cloud",
-    advertiser: "StrataScale Inc.",
-    category: "Cloud SaaS",
-    durationSeconds: 15,
-    revenueUSD: "7.20",
-    targetUrl: "https://example.com/campaigns/stratascale",
-  },
-  {
-    title: "VoltLine EV Fleet Leasing",
-    advertiser: "VoltLine Mobility USA",
-    category: "Automotive",
-    durationSeconds: 20,
-    revenueUSD: "8.40",
-    targetUrl: "https://example.com/campaigns/voltline",
-  },
-  {
-    title: "AegisZero Cyber Protection",
-    advertiser: "AegisZero Security",
-    category: "Cybersecurity",
-    durationSeconds: 15,
-    revenueUSD: "9.00",
-    targetUrl: "https://example.com/campaigns/aegiszero",
-  },
-  {
-    title: "Meridian Institutional Analytics",
-    advertiser: "Meridian Capital Tech",
-    category: "Wealth Tech",
-    durationSeconds: 20,
-    revenueUSD: "10.50",
-    targetUrl: "https://example.com/campaigns/meridian",
-  },
-];
+const AD_TASKS = MNC_AD_TASKS.map((t) => ({
+  title: t.title,
+  advertiser: t.advertiser,
+  category: t.category,
+  durationSeconds: t.durationSeconds,
+  revenueUSD: t.revenueUSD,
+  targetUrl: t.targetUrl,
+}));
 
 function nextUtcMidnight(): Date {
   const now = new Date();

@@ -85,25 +85,33 @@ export function fraudCheck(context: "AD_COMPLETION" | "WITHDRAWAL") {
 
       let scoreDelta = 0;
 
-      // 3. Shared Device / Multi-Account detection
+      // 3. Shared Device / Multi-Account detection (exclude ADMIN/SUPER_ADMIN & deduplicate score per device per 24h)
       if (fingerprint) {
         const sharedCount = await prisma.user.count({
-          where: { lastDevice: fingerprint, id: { not: userId } },
+          where: { lastDevice: fingerprint, id: { not: userId }, role: "USER" },
         });
         if (sharedCount > 0) {
-          scoreDelta += 40;
-          await FraudEventModel.create({
+          const alreadyScored = await FraudEventModel.exists({
             userId,
             type: "DEVICE_SHARED",
-            severity: "CRITICAL",
-            details: { context, sharedWithAccounts: sharedCount, deviceFingerprint: fingerprint, ip },
-          }).catch(() => {});
-          await FraudEventModel.create({
-            userId,
-            type: "MULTI_ACCOUNT",
-            severity: "HIGH",
-            details: { context, detectedAccounts: sharedCount + 1, deviceFingerprint: fingerprint },
-          }).catch(() => {});
+            "details.deviceFingerprint": fingerprint,
+            createdAt: { $gte: new Date(Date.now() - 24 * 60 * 60 * 1000) },
+          }).catch(() => null);
+          if (!alreadyScored) {
+            scoreDelta += context === "WITHDRAWAL" ? 40 : 20;
+            await FraudEventModel.create({
+              userId,
+              type: "DEVICE_SHARED",
+              severity: "CRITICAL",
+              details: { context, sharedWithAccounts: sharedCount, deviceFingerprint: fingerprint, ip },
+            }).catch(() => {});
+            await FraudEventModel.create({
+              userId,
+              type: "MULTI_ACCOUNT",
+              severity: "HIGH",
+              details: { context, detectedAccounts: sharedCount + 1, deviceFingerprint: fingerprint },
+            }).catch(() => {});
+          }
         }
       }
 

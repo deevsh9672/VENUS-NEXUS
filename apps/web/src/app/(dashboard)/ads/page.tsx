@@ -1,9 +1,9 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, Clock, PlayCircle, RefreshCw, ShieldCheck } from "lucide-react";
+import { AlertCircle, Film, Play, RefreshCw, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { apiRequest } from "@/lib/api";
 import { getDeviceFingerprint, getDevTurnstileToken } from "@/lib/fingerprint";
@@ -12,13 +12,14 @@ import type { UserProfile } from "@/lib/types";
 import { formatUSD } from "@/lib/utils";
 import { AuthGuard } from "@/components/layout/auth-guard";
 import { AppShell } from "@/components/layout/app-shell";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ProgressRing } from "@/components/ui/progress-ring";
-import { Progress } from "@/components/ui/skeleton";
+import { AdVideoPlayer, type VideoAdTask } from "@/components/ads/ad-video-player";
+import { BrandMark, type BrandKey } from "@/components/ads/brand-mark";
 
-interface AdTask {
+interface RawAdTask {
   id: string;
   title: string;
   advertiser: string;
@@ -27,6 +28,14 @@ interface AdTask {
   eligibleRevenueUSD: string;
   estimatedCommissionUSD: string;
   targetUrl: string;
+  brandKey?: BrandKey;
+  brandName?: string;
+  tagline?: string;
+  accentColor?: string;
+  secondaryColor?: string;
+  ctaLabel?: string;
+  videoUrl?: string | null;
+  scenes?: VideoAdTask["scenes"];
 }
 
 interface AdsPayload {
@@ -37,16 +46,62 @@ interface AdsPayload {
   remainingCount: number;
   earnedTodayUSD: string;
   commissionRate: number;
-  tasks: AdTask[];
+  tasks: RawAdTask[];
+}
+
+function hydrateTask(raw: RawAdTask): VideoAdTask {
+  const hay = `${raw.advertiser} ${raw.title}`.toLowerCase();
+  const brandKey: BrandKey =
+    raw.brandKey ||
+    (["amazon", "flipkart", "zomato", "swiggy", "microsoft", "google", "apple", "nvidia", "stripe", "netflix"].find(
+      (b) => hay.includes(b)
+    ) as BrandKey) ||
+    "generic";
+
+  const colorMap: Record<BrandKey, [string, string]> = {
+    amazon: ["#FF9900", "#146EB4"],
+    flipkart: ["#2874F0", "#FFE500"],
+    zomato: ["#E23744", "#FF6B6B"],
+    swiggy: ["#FC8019", "#FFB347"],
+    microsoft: ["#00A4EF", "#7FBA00"],
+    google: ["#4285F4", "#34A853"],
+    apple: ["#E5E7EB", "#94A3B8"],
+    nvidia: ["#76B900", "#A3E635"],
+    stripe: ["#635BFF", "#00D4FF"],
+    netflix: ["#E50914", "#B20710"],
+    generic: ["#F5B041", "#D4AF37"],
+  };
+  const [accent, secondary] = colorMap[brandKey];
+
+  return {
+    ...raw,
+    brandKey,
+    brandName: raw.brandName || raw.advertiser,
+    tagline: raw.tagline || `${raw.category} • Verified Global Brand Campaign`,
+    accentColor: raw.accentColor || accent,
+    secondaryColor: raw.secondaryColor || secondary,
+    ctaLabel: raw.ctaLabel || "Visit Brand",
+    videoUrl: raw.videoUrl ?? null,
+    scenes:
+      raw.scenes && raw.scenes.length > 0
+        ? raw.scenes
+        : [
+            { kicker: raw.category.toUpperCase(), headline: raw.title, subline: `Presented by ${raw.advertiser}. Complete full video duration to verify eligible ad-revenue share.`, metricLabel: "EST. SHARE", metricValue: `+${formatUSD(raw.estimatedCommissionUSD)}` },
+            { kicker: "VERIFIED IMPRESSION", headline: "Transparent 20% Commission", subline: "Logged to MongoDB and credited atomically to your PostgreSQL USD balance.", metricLabel: "DURATION", metricValue: `${raw.durationSeconds}s` },
+          ],
+  };
 }
 
 export default function AdsPage() {
   const qc = useQueryClient();
   const setUser = useAuthStore((s) => s.setUser);
-  const [active, setActive] = useState<AdTask | null>(null);
+  const [active, setActive] = useState<VideoAdTask | null>(null);
+  const [playing, setPlaying] = useState(true);
+  const [tabHidden, setTabHidden] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [claiming, setClaiming] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [category, setCategory] = useState("All");
 
   const { data } = useQuery({
     queryKey: ["ads-today"],
@@ -54,18 +109,59 @@ export default function AdsPage() {
     staleTime: 0,
   });
 
+  const tasks = useMemo(() => (data?.tasks ?? []).map(hydrateTask), [data?.tasks]);
+  const categories = useMemo(
+    () => ["All", ...Array.from(new Set(tasks.map((t) => t.category)))],
+    [tasks]
+  );
+  const filteredTasks = useMemo(
+    () => (category === "All" ? tasks : tasks.filter((t) => t.category === category)),
+    [tasks, category]
+  );
+
+  // Track browser tab visibility for anti-fraud watch verification
+  useEffect(() => {
+    const onVis = () => setTabHidden(document.visibilityState === "hidden");
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, []);
+
+  // Reset playback state when launching a new ad
+  useEffect(() => {
+    if (!active) return;
+    setElapsed(0);
+    setPlaying(true);
+  }, [active]);
+
+  // Increment verified watch timer ONLY while playing and tab is active
+  useEffect(() => {
+    if (!active || !playing || tabHidden) return;
+    const id = setInterval(() => {
+      setElapsed((s) => (s >= active.durationSeconds ? active.durationSeconds : s + 1));
+    }, 1000);
+    return () => clearInterval(id);
+  }, [active, playing, tabHidden]);
+
   async function syncPendingPayments() {
     setSyncing(true);
     try {
-      const res = await apiRequest<{ checked: number; activatedCount: number; user: UserProfile | null }>(
-        "/packages/verify-pending",
-        { method: "POST" }
-      );
+      const res = await apiRequest<{
+        checked: number;
+        activatedCount: number;
+        expiredCount: number;
+        errors?: Array<{ txnId: string; reason: string }>;
+        user: UserProfile | null;
+      }>("/packages/verify-pending", { method: "POST" });
       if (res.data?.user) setUser(res.data.user);
       if ((res.data?.activatedCount ?? 0) > 0) {
         toast.success(`Activated ${res.data?.activatedCount} paid package(s)! Ads unlocked.`);
         qc.invalidateQueries({ queryKey: ["ads-today"] });
         qc.invalidateQueries({ queryKey: ["earnings-daily"] });
+        qc.invalidateQueries({ queryKey: ["earnings-history"] });
+      } else if (res.data?.errors && res.data.errors.length > 0) {
+        toast.error(`Stripe error: ${res.data.errors[0].reason}`);
+      } else if ((res.data?.expiredCount ?? 0) > 0) {
+        toast.info(`Cleared ${res.data?.expiredCount} expired unpaid checkout(s).`);
       } else {
         toast.info(`Checked ${res.data?.checked ?? 0} pending order(s) — no completed Stripe payment found yet.`);
       }
@@ -76,16 +172,7 @@ export default function AdsPage() {
     }
   }
 
-  useEffect(() => {
-    if (!active) return;
-    setElapsed(0);
-    const id = setInterval(() => {
-      setElapsed((s) => (s >= active.durationSeconds ? active.durationSeconds : s + 1));
-    }, 1000);
-    return () => clearInterval(id);
-  }, [active]);
-
-  async function claim(task: AdTask) {
+  async function claim(task: VideoAdTask) {
     setClaiming(true);
     try {
       const deviceFingerprint = await getDeviceFingerprint();
@@ -124,8 +211,12 @@ export default function AdsPage() {
         <div className="space-y-6">
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
             <div>
-              <h1 className="text-2xl font-bold text-white">Verified Ad Task Engine</h1>
-              <p className="text-sm text-muted">Anti-fraud active: no VPN, one verified device per account.</p>
+              <h1 className="flex items-center gap-2 text-2xl font-bold text-white">
+                <Film className="h-6 w-6 text-venus-light" /> Global Brand Video Ads
+              </h1>
+              <p className="text-sm text-muted">
+                Watch verified MNC campaigns (Amazon, Flipkart, Zomato, Swiggy, Microsoft, Google &amp; more) to earn instant USD share.
+              </p>
             </div>
             <Badge variant="gold">{Math.round((data?.commissionRate ?? 0.2) * 100)}% Eligible Commission</Badge>
           </div>
@@ -134,7 +225,7 @@ export default function AdsPage() {
             <Card className="border-amber-500/30 bg-amber-500/10">
               <CardContent className="flex flex-col items-start justify-between gap-3 p-5 sm:flex-row sm:items-center">
                 <div className="flex items-center gap-2 text-sm text-amber-200">
-                  <AlertCircle className="h-5 w-5" /> Activate a package to unlock daily verified ads.
+                  <AlertCircle className="h-5 w-5" /> Activate a package to unlock daily verified video ads.
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <Button size="sm" variant="outline" disabled={syncing} onClick={syncPendingPayments}>
@@ -147,63 +238,141 @@ export default function AdsPage() {
             </Card>
           )}
 
+          {/* Daily Quota Summary */}
           <Card>
             <CardContent className="flex flex-col items-center justify-between gap-6 p-6 sm:flex-row">
               <ProgressRing completed={data?.adsCompleted ?? 0} limit={data?.dailyAdsLimit ?? 0} />
               <div className="grid flex-1 grid-cols-2 gap-4 sm:grid-cols-3">
-                <div><div className="text-xs text-muted">Remaining</div><div className="text-xl font-bold text-white">{data?.remainingCount ?? 0}</div></div>
-                <div><div className="text-xs text-muted">Earned Today</div><div className="text-xl font-bold text-emerald">{formatUSD(data?.earnedTodayUSD ?? 0)}</div></div>
-                <div><div className="text-xs text-muted">Active Tier</div><div className="text-xl font-bold text-venus-light">{data?.packageName || "None"}</div></div>
+                <div>
+                  <div className="text-xs text-muted">Remaining Today</div>
+                  <div className="text-xl font-bold text-white">{data?.remainingCount ?? 0}</div>
+                </div>
+                <div>
+                  <div className="text-xs text-muted">Earned Today</div>
+                  <div className="text-xl font-bold text-emerald">{formatUSD(data?.earnedTodayUSD ?? 0)}</div>
+                </div>
+                <div>
+                  <div className="text-xs text-muted">Active Tier</div>
+                  <div className="text-xl font-bold text-venus-light">{data?.packageName || "None"}</div>
+                </div>
               </div>
             </CardContent>
           </Card>
 
+          {/* Active Cinema Video Player */}
           {active && (
-            <Card className="active-glow">
-              <CardHeader>
-                <CardTitle>{active.title}</CardTitle>
-                <CardDescription>{active.advertiser} • {active.category}</CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="flex items-center justify-between text-xs text-muted">
-                  <span className="flex items-center gap-1.5"><Clock className="h-4 w-4 text-venus-light" /> {elapsed}s / {active.durationSeconds}s</span>
-                  <span className="flex items-center gap-1"><ShieldCheck className="h-3.5 w-3.5 text-emerald" /> Turnstile + FingerprintJS</span>
-                </div>
-                <Progress value={(elapsed / active.durationSeconds) * 100} />
-                <div className="flex justify-end gap-2">
-                  <Button variant="ghost" onClick={() => setActive(null)}>Cancel</Button>
-                  <Button variant="emerald" disabled={elapsed < active.durationSeconds || claiming} onClick={() => claim(active)}>
-                    {claiming ? "Verifying..." : elapsed < active.durationSeconds ? `Wait ${active.durationSeconds - elapsed}s` : `Verify & Claim ${formatUSD(active.estimatedCommissionUSD)}`}
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
+            <AdVideoPlayer
+              task={active}
+              elapsed={elapsed}
+              playing={playing}
+              onTogglePlay={() => setPlaying((p) => !p)}
+              onClose={() => setActive(null)}
+              onClaim={() => claim(active)}
+              claiming={claiming}
+              tabHidden={tabHidden}
+            />
           )}
 
-          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-            {(data?.tasks ?? []).map((task) => (
-              <Card key={task.id}>
-                <CardHeader className="pb-3">
-                  <div className="flex justify-between"><Badge variant="muted">{task.category}</Badge><span className="text-xs text-muted">{task.durationSeconds}s</span></div>
-                  <CardTitle className="mt-2 text-base">{task.title}</CardTitle>
-                  <CardDescription>{task.advertiser}</CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  <div className="flex justify-between rounded-xl bg-obsidian/60 p-3 text-xs">
-                    <span className="text-muted">Est. Share</span>
-                    <strong className="text-emerald">+{formatUSD(task.estimatedCommissionUSD)}</strong>
-                  </div>
-                  <Button
-                    size="sm"
-                    className="w-full"
-                    disabled={!data?.packageActive || (data?.remainingCount ?? 0) <= 0}
-                    onClick={() => setActive(task)}
-                  >
-                    <PlayCircle className="h-4 w-4" /> Start
-                  </Button>
-                </CardContent>
-              </Card>
+          {/* Category Filter Pills */}
+          <div className="flex flex-wrap gap-2">
+            {categories.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setCategory(cat)}
+                className={`rounded-full border px-3.5 py-1.5 text-xs font-semibold transition ${
+                  category === cat
+                    ? "border-venus-light/40 bg-venus-light/15 text-venus-light"
+                    : "border-white/10 bg-surface text-muted hover:text-white"
+                }`}
+              >
+                {cat}
+              </button>
             ))}
+          </div>
+
+          {/* MNC Video Campaign Cards */}
+          <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+            {filteredTasks.map((task) => {
+              const disabled = !data?.packageActive || (data?.remainingCount ?? 0) <= 0;
+              const isSelected = active?.id === task.id;
+              return (
+                <Card
+                  key={task.id}
+                  className={`group overflow-hidden transition hover:border-white/20 ${isSelected ? "active-glow" : ""}`}
+                >
+                  {/* 16:9 Brand Video Thumbnail */}
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => setActive(task)}
+                    className="relative flex aspect-video w-full flex-col items-center justify-center overflow-hidden bg-[#0D1017] text-left disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    <div
+                      className="absolute inset-0 opacity-35 transition duration-500 group-hover:opacity-55"
+                      style={{
+                        background: `radial-gradient(circle at 25% 25%, ${task.accentColor}, transparent 58%), radial-gradient(circle at 80% 80%, ${task.secondaryColor}, transparent 60%)`,
+                      }}
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-black/30" />
+
+                    {/* Top badges */}
+                    <div className="absolute inset-x-3 top-3 flex items-center justify-between">
+                      <Badge variant="muted" className="bg-black/60 backdrop-blur">
+                        {task.category}
+                      </Badge>
+                      <span className="rounded-md bg-black/75 px-2 py-0.5 font-mono text-[10px] font-semibold text-white backdrop-blur">
+                        0:{String(task.durationSeconds).padStart(2, "0")} HD
+                      </span>
+                    </div>
+
+                    {/* Center Brand Logo + Play Icon */}
+                    <div className="relative z-10 flex flex-col items-center gap-2.5">
+                      <BrandMark brandKey={task.brandKey} size="md" />
+                      <span className="text-xs font-bold uppercase tracking-[0.2em] text-white/90">
+                        {task.brandName}
+                      </span>
+                      <span
+                        className="flex h-10 w-10 items-center justify-center rounded-full border border-white/30 bg-black/50 text-white shadow-lg backdrop-blur transition group-hover:scale-110"
+                        style={{ boxShadow: `0 0 24px ${task.accentColor}55` }}
+                      >
+                        <Play className="ml-0.5 h-4 w-4 fill-white" />
+                      </span>
+                    </div>
+
+                    <div className="absolute bottom-2.5 left-3 right-3 flex items-center justify-between text-[10px] text-slate-300">
+                      <span className="truncate">{task.tagline}</span>
+                      <Sparkles className="h-3 w-3 shrink-0 text-venus-light" />
+                    </div>
+                  </button>
+
+                  <CardContent className="space-y-3 p-4">
+                    <div>
+                      <h3 className="line-clamp-1 text-sm font-bold text-white">{task.title}</h3>
+                      <p className="text-xs text-muted">{task.advertiser}</p>
+                    </div>
+
+                    <div className="flex items-center justify-between rounded-xl bg-obsidian/70 px-3 py-2 text-xs">
+                      <span className="text-muted">Your 20% Share</span>
+                      <strong className="font-bold tabular-nums text-emerald">
+                        +{formatUSD(task.estimatedCommissionUSD)}
+                      </strong>
+                    </div>
+
+                    <Button
+                      size="sm"
+                      variant={isSelected ? "emerald" : "gold"}
+                      className="w-full"
+                      disabled={disabled}
+                      onClick={() => setActive(task)}
+                    >
+                      <Play className="h-3.5 w-3.5 fill-current" />
+                      {isSelected ? "Now Playing" : `Watch Video (${task.durationSeconds}s)`}
+                    </Button>
+                  </CardContent>
+                </Card>
+              );
+            })}
           </div>
         </div>
       </AppShell>
