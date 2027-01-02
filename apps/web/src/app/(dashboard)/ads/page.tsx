@@ -90,14 +90,27 @@ export default function AdsPage() {
     try {
       const deviceFingerprint = await getDeviceFingerprint();
       const turnstileToken = getDevTurnstileToken();
-      await apiRequest(`/ads/${task.id}/complete`, {
+      const res = await apiRequest<{
+        commissionUSD?: string;
+        availableUSD?: string;
+        totalEarnedUSD?: string;
+      }>(`/ads/${task.id}/complete`, {
         method: "POST",
         body: JSON.stringify({ deviceFingerprint, turnstileToken, viewDurationSeconds: elapsed }),
       });
-      toast.success(`+${formatUSD(task.estimatedCommissionUSD)} queued for ledger credit!`);
+      const currentUser = useAuthStore.getState().user;
+      if (currentUser && res.data?.availableUSD) {
+        setUser({
+          ...currentUser,
+          availableUSD: res.data.availableUSD,
+          totalEarnedUSD: res.data.totalEarnedUSD ?? currentUser.totalEarnedUSD,
+        });
+      }
+      toast.success(`+${formatUSD(res.data?.commissionUSD ?? task.estimatedCommissionUSD)} credited to your balance!`);
       setActive(null);
       qc.invalidateQueries({ queryKey: ["ads-today"] });
       qc.invalidateQueries({ queryKey: ["earnings-daily"] });
+      qc.invalidateQueries({ queryKey: ["earnings-history"] });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Verification failed");
     } finally {
