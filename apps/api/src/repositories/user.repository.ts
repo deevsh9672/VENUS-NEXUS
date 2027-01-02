@@ -58,6 +58,7 @@ export const userRepository = {
     return prisma.user.count({
       where: {
         lastDevice: fingerprint,
+        role: "USER",
         ...(excludeUserId ? { id: { not: excludeUserId } } : {}),
       },
     });
