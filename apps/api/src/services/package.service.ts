@@ -6,6 +6,7 @@ import { transactionRepository } from "../repositories/transaction.repository";
 import { confirmPackagePayment } from "./webhook.service";
 import { AppError, ConflictError, NotFoundError } from "../utils/errors";
 import { formatMoney, toCents } from "../utils/money";
+import { logger } from "../utils/logger";
 import { prisma } from "../config/db";
 
 export function listActivePackages() {
@@ -151,6 +152,13 @@ export async function verifyCheckoutTransaction(userId: string, txnId: string) {
       const user = await userRepository.findById(userId);
       return { activated: true, alreadyCompleted: false, paymentStatus: "paid", user: user ? serializeUser(user) : null };
     }
+    if (session.status === "expired") {
+      await prisma.transaction.update({
+        where: { id: txn.id },
+        data: { status: "REJECTED", metadata: { ...meta, stripeStatus: "expired", checkedAt: new Date().toISOString() } },
+      });
+      return { activated: false, alreadyCompleted: false, paymentStatus: "expired" };
+    }
     return { activated: false, alreadyCompleted: false, paymentStatus: session.payment_status || session.status };
   }
 
@@ -167,6 +175,12 @@ export async function verifyCheckoutTransaction(userId: string, txnId: string) {
       const user = await userRepository.findById(userId);
       return { activated: true, alreadyCompleted: false, paymentStatus: "paid", user: user ? serializeUser(user) : null };
     }
+    if (intent.status === "canceled") {
+      await prisma.transaction.update({
+        where: { id: txn.id },
+        data: { status: "REJECTED", metadata: { ...meta, stripeStatus: "canceled", checkedAt: new Date().toISOString() } },
+      });
+    }
     return { activated: false, alreadyCompleted: false, paymentStatus: intent.status };
   }
 
@@ -175,7 +189,7 @@ export async function verifyCheckoutTransaction(userId: string, txnId: string) {
 
 export async function verifyPendingPurchasesForUser(userId: string) {
   if (!isStripeLiveConfigured()) {
-    return { checked: 0, activatedCount: 0, user: null };
+    return { checked: 0, activatedCount: 0, expiredCount: 0, errors: [], user: null };
   }
 
   const pendings = await prisma.transaction.findMany({
@@ -186,19 +200,31 @@ export async function verifyPendingPurchasesForUser(userId: string) {
       gatewayRef: { not: null },
     },
     orderBy: { createdAt: "desc" },
-    take: 5,
+    take: 10,
   });
 
   let activatedCount = 0;
+  let expiredCount = 0;
+  const errors: Array<{ txnId: string; gatewayRef: string | null; reason: string }> = [];
+
   for (const t of pendings) {
     try {
       const res = await verifyCheckoutTransaction(userId, t.txnId);
       if (res.activated) activatedCount++;
-    } catch {
-      // Skip individual Stripe retrieval failure and continue checking remaining
+      if (res.paymentStatus === "expired" || res.paymentStatus === "canceled") expiredCount++;
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      logger.warn({ userId, txnId: t.txnId, gatewayRef: t.gatewayRef, reason }, "verifyPending failed");
+      errors.push({ txnId: t.txnId, gatewayRef: t.gatewayRef, reason });
     }
   }
 
   const user = await userRepository.findById(userId);
-  return { checked: pendings.length, activatedCount, user: user ? serializeUser(user) : null };
+  return {
+    checked: pendings.length,
+    activatedCount,
+    expiredCount,
+    errors,
+    user: user ? serializeUser(user) : null,
+  };
 }

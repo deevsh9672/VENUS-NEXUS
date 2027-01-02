@@ -63,6 +63,9 @@ export async function handleStripeWebhook(rawBody: Buffer, signature: string | u
     } else if (event.type === "payment_intent.payment_failed") {
       const pi = event.data.object as Stripe.PaymentIntent;
       await rejectPackagePayment(pi.id, pi.metadata?.txnId, event.id);
+    } else if (event.type === "checkout.session.expired") {
+      const s = event.data.object as Stripe.Checkout.Session;
+      await rejectPackagePayment(s.id, s.metadata?.txnId, event.id);
     }
 
     await WebhookPayloadModel.updateOne({ _id: doc._id }, { $set: { processed: true, processingError: null } });
